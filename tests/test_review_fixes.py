@@ -197,7 +197,8 @@ def test_override_silences_unmatched_token_advice(keys):
     pem, public = keys
     b = demo.scenario(public_key=public)
     b.fleet_tokens[0]["mdm_server_uuid"] = "ffffffff-0000-0000-0000-000000000000"
-    assert any(f.code == "token_unmatched" for f in run(b, pem).findings)
+    unmatched = next(f for f in run(b, pem).findings if f.code == "token_unmatched")
+    assert f"Fleet = {demo.FLEET_SERVICE}" in unmatched.message and "Jamf Pro = " in unmatched.message
     report = run(b, pem, extra_service_ids={"Fleet": {demo.FLEET_SERVICE}})
     assert not any(f.code == "token_unmatched" for f in report.findings)
     assert ("profile_error", "C02PROF00005") in codes(report)

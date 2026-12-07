@@ -78,7 +78,7 @@ Options:
 - `--json`: print the report as JSON.
 - `--warn-days N`: warn when a token expires within N days (default 30).
 - `--fail-on error`: only errors make the exit status nonzero (by default warnings do too).
-- `--fleet-service SERVICE_ID`: treat this Apple Business service as Fleet. ade-doctor matches Fleet's token to a service by its server UUID; use this if that doesn't match.
+- `--fleet-service SERVICE_ID`: treat this Apple Business service as Fleet. By default ade-doctor matches Fleet's token to a service by the token's server UUID, which Fleet gets from Apple's device enrollment API. Apple doesn't document that this equals the Apple Business API's service ID (they look the same: a UUID, written without dashes by the newer API). If they don't match, the `token_unmatched` warning lists every service's name and ID to pass here.
 
 Exit status: 0 no problems, 1 API or setup error, 2 bad arguments, 3 problems found. That makes it easy to run on a schedule (cron, GitHub Actions) and alert on failure.
 

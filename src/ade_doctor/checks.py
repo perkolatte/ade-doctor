@@ -9,7 +9,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from .abm import Device, Snapshot
+from .abm import Device, Server, Snapshot
 from .mdm import MdmView, normalize_server_id
 
 # Families that enroll through Automated Device Enrollment. Apple Watch doesn't.
@@ -51,8 +51,9 @@ def _device_label(d: Device) -> str:
 
 
 def check_tokens(
-    view: MdmView, abm_server_ids: set[str], now: datetime, warn_days: int, mapped_by_hand: bool = False
+    view: MdmView, services: dict[str, Server], now: datetime, warn_days: int, mapped_by_hand: bool = False
 ) -> list[Finding]:
+    """services: normalized Apple Business service ID -> service."""
     out = []
     for t in view.tokens:
         subject = f"{view.name} token"
@@ -80,14 +81,18 @@ def check_tokens(
                 )
         # With --fleet-service the operator has told us which service is the MDM's, so a token
         # that matches nothing is most likely another org's; don't keep failing the run over it.
-        if t.server_id and t.server_id not in abm_server_ids and not mapped_by_hand:
+        # Fleet's ID comes from Apple's device enrollment API (server_uuid). Apple doesn't document
+        # that it equals the Apple Business API's service ID, so a mismatch lists the choices.
+        if t.server_id and t.server_id not in services and not mapped_by_hand:
+            choices = "; ".join(f"{s.name} = {s.id}" for s in sorted(services.values(), key=lambda s: s.name))
             out.append(
                 Finding(
                     WARNING,
                     "token_unmatched",
                     subject,
                     f"{t.name}: no device management service in Apple Business has this token's server ID; "
-                    f"it may belong to another Apple Business org, or pass --{view.name.lower()}-service to map it",
+                    f"it may belong to another Apple Business org. If one of these services is "
+                    f"{view.name}'s, pass --{view.name.lower()}-service ID: {choices or 'none found'}",
                 )
             )
     return out
@@ -108,7 +113,7 @@ def diagnose(
     single_org: dict[str, bool] = {}  # view name -> all its tokens are this org's
     for view in views:
         extra = {normalize_server_id(x) for x in (extra_service_ids or {}).get(view.name, ())}
-        findings += check_tokens(view, set(services), now, warn_days, mapped_by_hand=bool(extra))
+        findings += check_tokens(view, services, now, warn_days, mapped_by_hand=bool(extra))
         single_org[view.name] = all(t.server_id in services for t in view.tokens) if view.tokens else False
         for sid in view.server_ids | extra:
             owner[sid] = view
