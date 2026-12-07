@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ade-doctor"
+version = "0.1.0"
+description = "Find Apple devices that will fail zero-touch enrollment by cross-checking Apple Business against your MDM"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+authors = [{ name = "Ian Isaacson" }]
+keywords = ["apple-business-manager", "ade", "dep", "mdm", "fleet", "zero-touch", "macadmins"]
+dependencies = ["cryptography>=42"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.6"]
+
+[project.scripts]
+ade-doctor = "ade_doctor.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/perkolatte/ade-doctor"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
