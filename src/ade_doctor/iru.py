@@ -107,8 +107,14 @@ class IruClient:
             batch = self._devices(f"/api/v1/devices?{query}")
             for d in batch:
                 host = _device_host(d)
-                if host and host.serial not in out:
+                if host is None:
+                    continue
+                known = out.get(host.serial)
+                if known is None:
                     out[host.serial] = host
+                elif host.enrollment == "off":
+                    # Unenrolled since the ADE list was read: keep its ADE fields, take the newer state.
+                    known.enrollment = "off"
             if len(batch) < DEVICE_PAGE:
                 return out
             offset += DEVICE_PAGE

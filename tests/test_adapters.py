@@ -132,6 +132,13 @@ def test_jamf_lookup_by_serial():
     assert any("filter=hardware.serialNumber" in r for r in b.requests)
 
 
+def test_jamf_lookup_finds_mobile_devices():
+    b = demo.scenario()
+    b.jamf_mobiles = [demo.jamf_mobile("F2LADE000001")]
+    assert jamf_for(b).host("F2LADE000001").enrollment == "automatic"
+    assert any("filter=serialNumber" in r for r in b.requests)
+
+
 def test_jamf_bad_secret():
     with pytest.raises(Unauthorized, match="API client"):
         jamf_for(demo.scenario(), secret="wrong").tokens()
@@ -191,6 +198,13 @@ def test_iru_device_states(keys):
     }
     msg = next(f.message for f in report.findings if f.subject == "DMPIRU000013")
     assert "Blueprint" in msg
+
+
+def test_iru_unenrolled_since_ade_list_is_off():
+    b = demo.scenario()
+    b.iru_devices[1]["mdm_enabled"] = False  # C02IRU000014 lost MDM after the ADE list was read
+    host = iru_for(b).hosts()["C02IRU000014"]
+    assert host.enrollment == "off" and not host.profile_missing
 
 
 def test_iru_follows_next_on_own_host():
@@ -298,6 +312,7 @@ def test_fix_unmatched_listed(keys, tmp_path):
         ([{"families": ["Mac"]}], "needs a"),
         ([{"service": "Fleet", "family": ["Mac"]}], "unknown keys: family"),
         ([{"service": "Fleet", "serials": [1]}], "list of strings"),
+        ([{"service": "Fleet", "families": ["Mac"], "serials": []}], "serials is empty"),
         ([], "non-empty"),
     ],
 )
@@ -368,6 +383,28 @@ def test_cli_fix_dry_run_and_apply(tmp_path, capsys):
     assert "Assign 1 device to Jamf Pro" in out and "Dry run" in out
     assert cli.main(["--demo", "--fix", str(rules), "--apply"]) == cli.EXIT_OK
     assert "COMPLETED_WITH_SUCCESS" in capsys.readouterr().out
+
+
+def test_fix_reports_accepted_activity_before_a_later_failure(keys, tmp_path, monkeypatch):
+    monkeypatch.setattr(fix, "BATCH", 1)
+    pem, public = keys
+    b = demo.scenario(public_key=public)
+    b.devices.append(demo.device("C02SECOND001", "Mac", "Mac mini", status="UNASSIGNED"))
+    abm = abm_for(b, pem)
+    snap = abm.snapshot()
+    rules = fix.load_rules(write_rules(tmp_path, [{"service": "Fleet", "families": ["Mac"]}]), snap.servers)
+    real, calls, seen = abm.assign, [], []
+
+    def assign(sid, ids):
+        calls.append(ids)
+        if len(calls) == 2:
+            raise ApiError("boom")
+        return real(sid, ids)
+
+    abm.assign = assign
+    with pytest.raises(ApiError):
+        fix.apply(abm, fix.plan(snap, rules), sleep=nosleep, on_started=lambda s, a, n: seen.append(a.id))
+    assert seen == ["act-1"]
 
 
 def test_cli_apply_needs_fix(capsys):

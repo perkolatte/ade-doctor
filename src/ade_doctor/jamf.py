@@ -162,7 +162,7 @@ class JamfClient:
             self._merge(out, _computer(c))
         for m in self._pages(
             "/api/v2/mobile-devices/detail",
-            [("section", "GENERAL"), ("section", "HARDWARE"), ("sort", "mobileDeviceId:asc")],
+            [("section", "GENERAL"), ("section", "HARDWARE"), ("sort", "serialNumber:asc")],
         ):
             self._merge(out, _mobile(m))
         return out
@@ -178,7 +178,7 @@ class JamfClient:
             out[serial] = MdmHost(serial=serial, enrollment=enrollment)
 
     def host(self, serial: str) -> MdmHost | None:
-        """A computer by serial number, for one the inventory pages may have skipped."""
+        """A computer or mobile device by serial number, for one the inventory pages may have skipped."""
         serial = serial.upper()
         query = urllib.parse.urlencode(
             [
@@ -190,6 +190,18 @@ class JamfClient:
         )
         for c in self._get(f"/api/v4/computers-inventory?{query}")["results"]:
             found = _computer(c)
+            if found and found[0] == serial:
+                return MdmHost(serial=found[0], enrollment=found[1])
+        query = urllib.parse.urlencode(
+            [
+                ("section", "GENERAL"),
+                ("section", "HARDWARE"),
+                ("filter", f'serialNumber=="{serial}"'),  # mobile filters use the bare field name
+                ("page-size", "1"),
+            ]
+        )
+        for m in self._get(f"/api/v2/mobile-devices/detail?{query}")["results"]:
+            found = _mobile(m)
             if found and found[0] == serial:
                 return MdmHost(serial=found[0], enrollment=found[1])
         return None

@@ -91,6 +91,9 @@ def load_rules(path: Path, servers: list[Server]) -> list[Rule]:
                 v = [v]
             if not isinstance(v, list) or not all(isinstance(x, str) and x for x in v):
                 raise RuleError(f"rule {n}: {key} must be a list of strings")
+            if key in r and not v:
+                # An empty list would match everything, not nothing.
+                raise RuleError(f"rule {n}: {key} is empty; remove it or give at least one value")
             values[key] = v
         if not any(values.values()):
             raise RuleError(f"rule {n} has no conditions, so it would match every device; add at least one")
@@ -149,12 +152,21 @@ def apply(
     wait: float = 120.0,
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.monotonic,
+    on_started: Callable[[Server, Activity, int], None] | None = None,
 ) -> list[tuple[Server, Activity]]:
-    """Send the assignments and wait (up to `wait` seconds overall) for Apple to finish them."""
+    """Send the assignments and wait (up to `wait` seconds overall) for Apple to finish them.
+
+    on_started is called as soon as Apple accepts each request, so its activity ID is
+    reported even if a later request or a status check fails.
+    """
     started: list[tuple[Server, Activity]] = []
     for sid, devices in p.assignments.items():
         for i in range(0, len(devices), BATCH):
-            started.append((p.services[sid], abm.assign(sid, [d.id for d in devices[i : i + BATCH]])))
+            batch = devices[i : i + BATCH]
+            act = abm.assign(sid, [d.id for d in batch])
+            started.append((p.services[sid], act))
+            if on_started:
+                on_started(p.services[sid], act, len(batch))
     deadline = clock() + wait
     results = []
     for server, act in started:

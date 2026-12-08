@@ -335,7 +335,12 @@ class FakeBackend:
                 items = [c for c in items if c["hardware"]["serialNumber"] == want]
             return self._jamf_page(items, query)
         if path == "/api/v2/mobile-devices/detail":
-            return self._jamf_page(self.jamf_mobiles, query)
+            items = self.jamf_mobiles
+            for f in query.get("filter", []):
+                field, want = f.split("==", 1)
+                assert field == "serialNumber", f"unsupported mobile filter field {field}"
+                items = [m for m in items if m["hardware"]["serialNumber"] == want.strip('"')]
+            return self._jamf_page(items, query)
         return _json(404, {"httpStatus": 404, "errors": []})
 
     @staticmethod

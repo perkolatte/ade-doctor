@@ -147,7 +147,11 @@ def _run_fix(args, abm: AbmClient) -> int:
     print()
     failed = False
     sleep = (lambda s: None) if args.demo else time.sleep
-    for server, act in fix.apply(abm, plan, sleep=sleep):
+
+    def started(server, act, n):
+        print(f"{server.name}: Apple accepted activity {act.id} for {n} device{'s' * (n != 1)}", flush=True)
+
+    for server, act in fix.apply(abm, plan, sleep=sleep, on_started=started):
         status = act.sub_status or act.status
         print(f"{server.name}: activity {act.id} {status}" + (f" (log: {act.log_url})" if act.log_url else ""))
         if act.finished and not act.succeeded:
