@@ -64,6 +64,8 @@ class FakeBackend:
     services: dict[str, tuple[str, list[str]]] = field(default_factory=dict)  # id -> (name, serials)
     fleet_tokens: list[dict] = field(default_factory=list)
     fleet_hosts: list[dict] = field(default_factory=list)
+    fleet_hidden_hosts: list[dict] = field(default_factory=list)  # missed by the list, found by lookup
+    fleet_lookups: int = 0
     fleet_premium: bool = True
     fleet_tokens_path: str = "ab_tokens"  # "abm_tokens" to act like an older Fleet
     expire_after: int | None = None  # reject the access token after this many API calls (once)
@@ -181,6 +183,12 @@ class FakeBackend:
         if path == "/api/v1/fleet/hosts":
             page, per = int(query.get("page", 0)), int(query.get("per_page", 100))
             return _json(200, {"hosts": self.fleet_hosts[page * per : (page + 1) * per]})
+        if path.startswith("/api/v1/fleet/hosts/identifier/"):
+            self.fleet_lookups += 1
+            ident = urllib.parse.unquote(path.rsplit("/", 1)[1])
+            for h in self.fleet_hosts + self.fleet_hidden_hosts:
+                if ident in (h.get("hardware_serial"), h.get("hostname")):
+                    return _json(200, {"host": h})
         return _json(404, {"message": "not found"})
 
 

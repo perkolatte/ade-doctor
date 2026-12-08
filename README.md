@@ -85,7 +85,7 @@ Exit status: 0 no problems, 1 API or setup error, 2 bad arguments, 3 problems fo
 ## How it works
 
 - **Apple Business API** (read-only): signs a client assertion with the API account's P-256 key (ES256), exchanges it for a one-hour access token, then reads `/v1/orgDevices`, `/v1/mdmServers` and each service's `/relationships/devices`, following `links.next` for pagination. It retries 429s and server errors (honoring `Retry-After`), gets a new token once on a 401, never sends the token anywhere but Apple's API host (no redirects; page links are resolved against that host), and treats a malformed page as an error rather than an empty one.
-- **Fleet:** reads `/api/v1/fleet/ab_tokens` (falling back to `abm_tokens` on older servers) and the Apple hosts from `/api/v1/fleet/hosts`.
+- **Fleet:** reads `/api/v1/fleet/ab_tokens` (falling back to `abm_tokens` on older servers) and the Apple hosts from `/api/v1/fleet/hosts`, sorted by ID. Fleet pages by offset, so a host deleted mid-run can push another host off its page; before reporting a device as `missing_in_mdm`, ade-doctor looks it up by serial (`/api/v1/fleet/hosts/identifier/:serial`, at most 50 per run).
 - The checks are pure functions over those two snapshots. Each MDM is an adapter that produces the same small view (tokens and hosts by serial), so adding Jamf Pro or Iru doesn't touch the checks.
 
 ## Roadmap

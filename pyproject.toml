@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ade-doctor"
-version = "0.1.0"
+version = "0.1.1"
 description = "Find Apple devices that will fail zero-touch enrollment by cross-checking Apple Business against your MDM"
 readme = "README.md"
 license = "MIT"

@@ -106,22 +106,43 @@ class FleetClient:
         out: dict[str, MdmHost] = {}
         page = 0
         while True:
-            query = urllib.parse.urlencode({"page": page, "per_page": PER_PAGE, "disable_failing_policies": "true"})
+            # Sorted by ID so pages stay in a fixed order; new hosts land on the last page.
+            query = urllib.parse.urlencode(
+                {"page": page, "per_page": PER_PAGE, "order_key": "id", "disable_failing_policies": "true"}
+            )
             batch = self._collection(f"/api/v1/fleet/hosts?{query}", ("hosts",)) or []
             for h in batch:
-                serial = str(h.get("hardware_serial") or "").upper()
-                if h.get("platform") not in APPLE_PLATFORMS or not serial:
-                    continue
-                mdm = h.get("mdm") if isinstance(h.get("mdm"), dict) else {}
-                out[serial] = MdmHost(
-                    serial=serial,
-                    enrollment=ENROLLMENT.get(mdm.get("enrollment_status") or "", None),
-                    profile_error=bool(mdm.get("dep_profile_error")),
-                    group=h.get("fleet_name") or h.get("team_name") or "",
-                )
+                host = _host(h)
+                if host:
+                    out[host.serial] = host
             if len(batch) < PER_PAGE:
                 return out
             page += 1
 
+    def host(self, serial: str) -> MdmHost | None:
+        """One host by serial number, or None if Fleet has none."""
+        path = f"/api/v1/fleet/hosts/identifier/{urllib.parse.quote(serial, safe='')}"
+        data = self._get(path, missing_ok=True)
+        if data is _NOT_FOUND:
+            return None
+        if not isinstance(data, dict) or not isinstance(data.get("host"), dict):
+            raise ApiError(f"Fleet GET {path} returned an unexpected response (no host)")
+        found = _host(data["host"])
+        # The identifier can also match a hostname or UUID; only a serial match counts.
+        return found if found and found.serial == serial.upper() else None
+
     def view(self) -> MdmView:
-        return MdmView("Fleet", {"Mac", "iPhone", "iPad", "iPod"}, self.tokens(), self.hosts())
+        return MdmView("Fleet", {"Mac", "iPhone", "iPad", "iPod"}, self.tokens(), self.hosts(), lookup=self.host)
+
+
+def _host(h: dict) -> MdmHost | None:
+    serial = str(h.get("hardware_serial") or "").upper()
+    if h.get("platform") not in APPLE_PLATFORMS or not serial:
+        return None
+    mdm = h.get("mdm") if isinstance(h.get("mdm"), dict) else {}
+    return MdmHost(
+        serial=serial,
+        enrollment=ENROLLMENT.get(mdm.get("enrollment_status") or "", None),
+        profile_error=bool(mdm.get("dep_profile_error")),
+        group=h.get("fleet_name") or h.get("team_name") or "",
+    )

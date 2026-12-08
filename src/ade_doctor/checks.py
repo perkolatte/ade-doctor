@@ -224,7 +224,7 @@ def _check_assigned(d: Device, service: str, view: MdmView) -> list[Finding]:
                 f"assigned to {service}, but {view.name} can't manage {d.family} devices ({_device_label(d)})",
             )
         ]
-    host = view.hosts.get(d.serial.upper())
+    host = view.find(d.serial)
     if host is None:
         return [
             Finding(
