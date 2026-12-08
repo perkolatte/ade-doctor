@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from .abm import Device, Server, Snapshot
-from .mdm import MdmView, normalize_server_id
+from .mdm import MdmHost, MdmView, normalize_server_id
 
 # Families that enroll through Automated Device Enrollment. Apple Watch doesn't.
 ADE_FAMILIES = {"Mac", "iPhone", "iPad", "iPod", "AppleTV", "Vision"}
@@ -92,7 +92,7 @@ def check_tokens(
                     subject,
                     f"{t.name}: no device management service in Apple Business has this token's server ID; "
                     f"it may belong to another Apple Business org. If one of these services is "
-                    f"{view.name}'s, pass --{view.name.lower()}-service ID: {choices or 'none found'}",
+                    f"{view.name}'s, pass {view.flag} ID: {choices or 'none found'}",
                 )
             )
     return out
@@ -199,8 +199,7 @@ def diagnose(
                 detail = f"it will enroll in {other.name}, not {view.name}"
             else:
                 detail = (
-                    f"if that isn't {view.name}'s service, it will enroll there; "
-                    f"if it is, pass --{view.name.lower()}-service to map it"
+                    f"if that isn't {view.name}'s service, it will enroll there; if it is, pass {view.flag} to map it"
                 )
             findings.append(
                 Finding(
@@ -244,6 +243,32 @@ def _check_assigned(d: Device, service: str, view: MdmView) -> list[Finding]:
                 f"{view.name} couldn't assign its enrollment profile, so Setup Assistant won't enroll it",
             )
         ]
+    if host.profile_missing:
+        if host.enrollment in ("pending", None):
+            return [
+                Finding(
+                    ERROR,
+                    "no_enrollment_profile",
+                    d.serial,
+                    f"{view.name} has it from Apple Business, but no {view.profile_term} covers it, "
+                    f"so Setup Assistant won't enroll it ({_device_label(d)})",
+                )
+            ]
+        # Enrolled already, so nothing breaks today; it would after an erase.
+        out = [
+            Finding(
+                WARNING,
+                "no_enrollment_profile",
+                d.serial,
+                f"enrolled in {view.name}, but no {view.profile_term} covers it any more: "
+                "after an erase it won't re-enroll automatically",
+            )
+        ]
+        return out + _check_enrollment(d, service, view, host)
+    return _check_enrollment(d, service, view, host)
+
+
+def _check_enrollment(d: Device, service: str, view: MdmView, host: MdmHost) -> list[Finding]:
     if host.enrollment == "manual":
         return [
             Finding(

@@ -45,7 +45,7 @@ def test_assertion_is_verified_by_the_fake(keys):
     pem, public = keys
     backend = demo.scenario(public_key=public)
     abm, _ = make(backend, pem)
-    assert len(abm.devices()) == 10
+    assert len(abm.devices()) == 13
     other_pem, _ = demo.demo_key()
     abm_wrong_key, _ = make(demo.scenario(public_key=public), other_pem)
     with pytest.raises(Unauthorized, match="bad signature"):
@@ -79,8 +79,8 @@ def test_pagination_follows_links_next(keys):
     backend = demo.scenario(public_key=public)
     abm, _ = make(backend, pem)
     snap = abm.snapshot()
-    assert len(snap.devices) == 10  # 4 pages of 3
-    assert sum("/v1/orgDevices" in r for r in backend.requests) == 4
+    assert len(snap.devices) == 13  # 5 pages of 3
+    assert sum("/v1/orgDevices" in r for r in backend.requests) == 5
     fleet_service = next(s for s in snap.servers if s.name == "Fleet")
     assert len(fleet_service.device_ids) == 6  # 2 pages
 
@@ -90,7 +90,7 @@ def test_expired_access_token_is_replaced_once(keys):
     backend = demo.scenario(public_key=public)
     backend.expire_after = 2
     abm, _ = make(backend, pem)
-    assert len(abm.devices()) == 10
+    assert len(abm.devices()) == 13
     assert sum(r.startswith("POST") for r in backend.requests) == 2
 
 
@@ -130,10 +130,10 @@ def test_demo_scenario_findings(keys):
         ("stale_pending", "C02OLD000011"),
         ("token_expiring", "Fleet token"),
     }
-    # Watch (not ADE) and the released Mac are ignored; Jamf isn't cross-checked.
-    assert report.devices_checked == 8
-    assert report.unchecked_services == {"Jamf Pro"}
-    assert report.by_service == {"Fleet": 6, "Jamf Pro": 1}
+    # Watch (not ADE) and the released Mac are ignored; only Fleet is connected here.
+    assert report.devices_checked == 11
+    assert report.unchecked_services == {"Jamf Pro", "Iru"}
+    assert report.by_service == {"Fleet": 6, "Jamf Pro": 2, "Iru": 2}
     assert report.unassigned == 1
     assert report.findings[0].severity == "error"
     assert report.worst() == "error"
@@ -181,9 +181,9 @@ def test_fleet_service_override(keys):
     b = demo.scenario(public_key=public)
     b.fleet_tokens[0]["mdm_server_uuid"] = None  # token doesn't say which service it is
     report = run(b, pem)
-    assert report.unchecked_services == {"Fleet", "Jamf Pro"}
+    assert report.unchecked_services == {"Fleet", "Jamf Pro", "Iru"}
     report = run(b, pem, extra_service_ids={"Fleet": {demo.FLEET_SERVICE}})
-    assert report.unchecked_services == {"Jamf Pro"}
+    assert report.unchecked_services == {"Jamf Pro", "Iru"}
     assert ("profile_error", "C02PROF00005") in codes(report)
 
 
@@ -230,7 +230,7 @@ def test_fleet_host_pagination(keys, monkeypatch):
 def test_cli_demo_exit_codes(capsys):
     assert cli.main(["--demo"]) == cli.EXIT_PROBLEMS
     out = capsys.readouterr().out
-    assert "4 errors, 3 warnings." in out
+    assert "5 errors, 3 warnings." in out
     assert cli.main(["--demo", "--fail-on", "error"]) == cli.EXIT_PROBLEMS
 
 
@@ -250,12 +250,12 @@ def test_cli_fail_on_error_ignores_warnings(monkeypatch, capsys):
 def test_cli_json(capsys):
     cli.main(["--demo", "--json"])
     data = json.loads(capsys.readouterr().out)
-    assert data["devices_checked"] == 8 and data["unassigned"] == 1
+    assert data["devices_checked"] == 11 and data["unassigned"] == 1
     assert {f["code"] for f in data["findings"]} >= {"unassigned", "profile_error"}
 
 
 def test_cli_missing_credentials(monkeypatch, capsys):
-    for v in ("ABM_CLIENT_ID", "ABM_KEY_ID", "ABM_KEY_FILE", "FLEET_URL", "FLEET_API_TOKEN"):
+    for v in ("ABM_CLIENT_ID", "ABM_KEY_ID", "ABM_KEY_FILE", "FLEET_URL", "FLEET_API_TOKEN", "JAMF_URL", "IRU_API_URL"):
         monkeypatch.delenv(v, raising=False)
     assert cli.main([]) == cli.EXIT_ERROR
     assert "ABM_CLIENT_ID" in capsys.readouterr().err

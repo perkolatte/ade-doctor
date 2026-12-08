@@ -4,13 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ade-doctor"
-version = "0.1.1"
+version = "0.2.0"
 description = "Find Apple devices that will fail zero-touch enrollment by cross-checking Apple Business against your MDM"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.10"
 authors = [{ name = "Ian Isaacson" }]
-keywords = ["apple-business-manager", "ade", "dep", "mdm", "fleet", "zero-touch", "macadmins"]
+keywords = ["apple-business-manager", "ade", "dep", "mdm", "fleet", "jamf", "iru", "kandji", "zero-touch", "macadmins"]
 dependencies = ["cryptography>=42"]
 
 [project.optional-dependencies]

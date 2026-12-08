@@ -225,7 +225,7 @@ def test_cli_json_is_ascii(capsys, monkeypatch):
     monkeypatch.setattr(demo, "scenario", accented)
     cli.main(["--demo", "--json"])
     out = capsys.readouterr().out
-    assert out.isascii() and "Équipe Jamf" in json.loads(out)["unchecked_services"]
+    assert out.isascii() and "Équipe Jamf" in json.loads(out)["by_service"]
 
 
 @pytest.mark.parametrize("attributes", [None, {}, {"serialNumber": "X"}])

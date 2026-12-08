@@ -1,6 +1,6 @@
 """What ade-doctor needs from an MDM, independent of which MDM it is.
 
-Each adapter (Fleet now; Jamf Pro and Iru later) turns its API into an MdmView.
+Each adapter (Fleet, Jamf Pro, Iru) turns its API into an MdmView.
 """
 
 from __future__ import annotations
@@ -25,6 +25,9 @@ class MdmHost:
     enrollment: str | None  # automatic, manual, personal, pending, off, or None if unknown
     profile_error: bool = False  # the MDM couldn't assign its enrollment profile to the device
     group: str = ""  # the MDM's grouping for the host (Fleet: fleet/team name)
+    # The MDM has the device from Apple Business but no enrollment profile covers it
+    # (Jamf: no PreStage; Iru: no Blueprint or Blueprint Routing), so Setup Assistant won't enroll it.
+    profile_missing: bool = False
 
 
 @dataclass
@@ -47,6 +50,12 @@ class MdmView:
     # `hosts`: a host deleted while the list was paged shifts the rest, so one can fall between pages.
     lookup: Callable[[str], MdmHost | None] | None = None
     lookups_left: int = MAX_LOOKUPS
+    key: str = ""  # CLI stem: --<key>-service; defaults to the lower-cased name
+    profile_term: str = "enrollment profile"  # what the MDM calls the thing that enrolls a device
+
+    @property
+    def flag(self) -> str:
+        return f"--{self.key or self.name.lower()}-service"
 
     @property
     def server_ids(self) -> set[str]:

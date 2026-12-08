@@ -1,5 +1,5 @@
-"""Apple Business API client (read-only): devices, device management services,
-and which devices are assigned to which service.
+"""Apple Business API client: devices, device management services, which devices
+are assigned to which service, and (for --fix --apply) assigning devices.
 
 Auth is OAuth 2 client credentials with a client assertion: a JWT signed with the
 API account's P-256 private key (ES256), exchanged for a one-hour access token.
@@ -137,27 +137,38 @@ class AbmClient:
             raise ApiError("Apple Business token response had no access_token")
         return token
 
-    def _get(self, url: str) -> dict:
+    def _call(self, method: str, url: str, body: dict | None = None, ok: tuple[int, ...] = (200,)) -> dict:
+        data = json.dumps(body).encode() if body is not None else None
         for fresh in (False, True):
             if self._token is None:
                 self._token = self._fetch_token()
             headers = {"Authorization": f"Bearer {self._token}", "Accept": "application/json"}
-            resp: Response = request(self.transport, "GET", url, headers, sleep=self.sleep)
+            if data is not None:
+                headers["Content-Type"] = "application/json"
+            resp: Response = request(self.transport, method, url, headers, data, sleep=self.sleep)
             if resp.status == 401 and not fresh:
                 self._token = None  # tokens last an hour; get a new one once
                 continue
             if resp.status == 401:
                 raise Unauthorized(f"Apple Business API rejected the token: {error_message(resp)}")
-            if resp.status != 200:
-                raise ApiError(f"GET {url} failed ({resp.status}): {error_message(resp)}")
+            if resp.status == 403 and method != "GET":
+                raise ApiError(
+                    f"{method} {url} was refused (403): the API account needs a role that can "
+                    f"assign devices: {error_message(resp)}"
+                )
+            if resp.status not in ok:
+                raise ApiError(f"{method} {url} failed ({resp.status}): {error_message(resp)}")
             try:
                 page = resp.json()
             except ValueError:
                 page = None
             if not isinstance(page, dict):
-                raise ApiError(f"GET {url} returned something other than a JSON object")
+                raise ApiError(f"{method} {url} returned something other than a JSON object")
             return page
         raise AssertionError("unreachable")
+
+    def _get(self, url: str) -> dict:
+        return self._call("GET", url)
 
     def _get_all(self, path: str) -> list[dict]:
         """Follow links.next until the last page. A malformed page is an error, not an
@@ -231,3 +242,46 @@ class AbmClient:
 
     def snapshot(self) -> Snapshot:
         return Snapshot(self.devices(), self.servers())
+
+    def assign(self, server_id: str, device_ids: list[str]) -> Activity:
+        """Assign devices to a device management service. Apple processes it in the background."""
+        body = {
+            "data": {
+                "type": "orgDeviceActivities",
+                "attributes": {"activityType": "ASSIGN_DEVICES"},
+                "relationships": {
+                    "mdmServer": {"data": {"type": "mdmServers", "id": server_id}},
+                    "devices": {"data": [{"type": "orgDevices", "id": d} for d in device_ids]},
+                },
+            }
+        }
+        return _activity(self._call("POST", f"{self.api_url}/v1/orgDeviceActivities", body, ok=(200, 201)))
+
+    def activity(self, activity_id: str) -> Activity:
+        return _activity(self._get(f"{self.api_url}/v1/orgDeviceActivities/{urllib.parse.quote(activity_id)}"))
+
+
+@dataclass
+class Activity:
+    id: str
+    status: str  # COMPLETED, IN_PROGRESS, STOPPED, FAILED
+    sub_status: str = ""  # e.g. COMPLETED_WITH_SUCCESS, COMPLETED_WITH_FAILURE
+    log_url: str = ""  # CSV of per-device results, once completed
+
+    @property
+    def finished(self) -> bool:
+        return self.status in ("COMPLETED", "STOPPED", "FAILED")
+
+    @property
+    def succeeded(self) -> bool:
+        return self.status == "COMPLETED" and self.sub_status in ("", "COMPLETED", "COMPLETED_WITH_SUCCESS")
+
+
+def _activity(page: dict) -> Activity:
+    data = page.get("data")
+    if not isinstance(data, dict) or not isinstance(data.get("id"), str):
+        raise ApiError("Apple Business returned an activity without an id")
+    a = data.get("attributes") if isinstance(data.get("attributes"), dict) else {}
+    return Activity(
+        data["id"], str(a.get("status") or ""), str(a.get("subStatus") or ""), str(a.get("downloadUrl") or "")
+    )
